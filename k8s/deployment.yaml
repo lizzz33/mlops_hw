@@ -1,9 +1,11 @@
 # ДЗ2 п.1: Deployment из двух реплик с зафиксированной версией образа
 #          (0.2.1) и requests/limits по CPU и RAM.
 #     п.4: PVC inference-data смонтирован readOnly в обе реплики.
-#     п.5: readinessProbe — gRPC grpc.health.v1.Health по сервису
-#          'sentiment' (= MODEL_NAME): SERVING только после загрузки модели;
-#          livenessProbe — тот же Health по service='' (процесс жив).
+#     п.5: readinessProbe — exec service.healthcheck (RPC ServerReady):
+#          Ready только после загрузки модели и не зависит от MODEL_NAME,
+#          поэтому смена имени в ConfigMap (п.3) не вешает rollout;
+#          livenessProbe — native gRPC grpc.health.v1.Health по service=''
+#          (процесс жив).
 #     п.8: креды базы признаков приходят из Secret inference-db.
 apiVersion: apps/v1
 kind: Deployment
@@ -85,11 +87,12 @@ spec:
               cpu: "1"
               memory: 768Mi
           readinessProbe:
-            grpc:
-              port: 8081
-              service: sentiment  # == MODEL_NAME из inference-config
+            # ServerReady = модель загружена; имя модели не участвует,
+            # иначе переименование в ConfigMap (п.3) оставляло под NotReady
+            exec:
+              command: ["python", "-m", "service.healthcheck"]
             periodSeconds: 5
-            timeoutSeconds: 3
+            timeoutSeconds: 5
             failureThreshold: 3
           livenessProbe:
             grpc:

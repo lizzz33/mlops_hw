@@ -35,9 +35,10 @@ kubectl get pods -l app=inference -w
 
 Модель грузится с тома `inference-data` (смонтирован readOnly в `/data`),
 `MODEL_PATH` и `MODEL_NAME` приходят из ConfigMap. Реплика становится Ready
-только после загрузки модели (readinessProbe — gRPC
-`grpc.health.v1.Health` по сервису `sentiment`; livenessProbe — тот же
-Health по `service=''`, т.е. «процесс жив»).
+только после загрузки модели (readinessProbe — exec `python -m
+service.healthcheck`, внутри — RPC `ServerReady`; имя модели не участвует,
+поэтому смена `MODEL_NAME` в ConfigMap не вешает rollout). livenessProbe —
+native gRPC `grpc.health.v1.Health` по `service=''`, т.е. «процесс жив».
 
 > PVC `ReadWriteOnce`: обе реплики должны оказаться на одном узле — на
 > kind/minikube (1 узел) это всегда так. Для мультиузлового кластера нужен
