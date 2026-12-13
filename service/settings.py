@@ -34,7 +34,7 @@ class Settings:
     max_text_length: int = 512
 
     server_name: str = "mlops-sentiment-grpc"
-    server_version: str = "0.2.0"
+    server_version: str = "0.2.1"
 
     # База признаков (ДЗ2, доп. задание): id -> текст для инференса.
     # Пустой host = база не настроена, ссылки @id отклоняются.

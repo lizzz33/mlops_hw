@@ -1,5 +1,5 @@
 # ДЗ2 п.1: Deployment из двух реплик с зафиксированной версией образа
-#          (0.2.0) и requests/limits по CPU и RAM.
+#          (0.2.1) и requests/limits по CPU и RAM.
 #     п.4: PVC inference-data смонтирован readOnly в обе реплики.
 #     п.5: readinessProbe — gRPC grpc.health.v1.Health по сервису
 #          'sentiment' (= MODEL_NAME): SERVING только после загрузки модели;
@@ -51,7 +51,7 @@ spec:
               readOnly: true
       containers:
         - name: inference
-          image: ghcr.io/lizzz33/mlops_hw:0.2.0
+          image: ghcr.io/lizzz33/mlops_hw:0.2.1
           imagePullPolicy: IfNotPresent
           ports:
             - name: grpc

@@ -13,12 +13,14 @@ example_request: k8s/requests/infer.json   # grpcurl-JSON, как выполни
 extra:
   # п.6: две версии образа; различаются версией в ServerMetadata
   # (RPC inference.GRPCInferenceService/ServerMetadata, запрос:
-  #  k8s/requests/server_metadata.json) и MODEL-метаданных.
-  # обновление:  kubectl set image deployment/inference inference=ghcr.io/lizzz33/mlops_hw:0.2.0
+  #  k8s/requests/server_metadata.json).
+  # В качестве v1/v2 взяты сборки 0.2.0/0.2.1, а не 0.1.0 из ДЗ1: 0.1.x
+  # не обслуживает grpc.health.v1, который нужен gRPC-пробам из п.5.
+  # обновление:  kubectl set image deployment/inference inference=ghcr.io/lizzz33/mlops_hw:0.2.1
   # откат:        kubectl rollout undo deployment/inference
   update_rollback:
-    image_v1: ghcr.io/lizzz33/mlops_hw:0.1.0   # ServerMetadata.version == "0.1.0"
-    image_v2: ghcr.io/lizzz33/mlops_hw:0.2.0   # ServerMetadata.version == "0.2.0"
+    image_v1: ghcr.io/lizzz33/mlops_hw:0.2.0   # ServerMetadata.version == "0.2.0"
+    image_v2: ghcr.io/lizzz33/mlops_hw:0.2.1   # ServerMetadata.version == "0.2.1"
     metadata_request: k8s/requests/server_metadata.json
     rpc: inference.GRPCInferenceService/ServerMetadata
 
