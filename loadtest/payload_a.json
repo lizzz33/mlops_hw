@@ -1,0 +1,2 @@
+{"model_name":"sentiment","inputs":[{"name":"TEXT","datatype":"BYTES","shape":[1,1],
+  "contents":{"bytes_contents":["0JzQvdC1INC+0YfQtdC90Ywg0L3RgNCw0LLQuNGC0YHRjyE="]}}]}

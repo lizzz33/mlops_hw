@@ -1,0 +1,11 @@
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.venv/
+.cache/
+models/
+loadtest/*.html
+loadtest/stats_*.txt
+.idea/
+.vscode/

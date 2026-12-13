@@ -1,0 +1,9 @@
+# Только локально/CI для make export; в docker-образ не попадает.
+# torch ставить CPU-сборкой:
+#   pip install torch==2.15.0 --index-url https://download.pytorch.org/whl/cpu
+
+torch==2.15.0
+transformers==5.27.0
+tokenizers==0.23.3
+onnx==1.23.2
+onnxruntime==1.32.0

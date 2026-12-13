@@ -1,0 +1,8 @@
+{"model_name":"sentiment","inputs":[{"name":"TEXT","datatype":"BYTES","shape":[5,1],
+ "contents":{"bytes_contents":[
+   "0JzQvdC1INC+0YfQtdC90Ywg0L3RgNCw0LLQuNGC0YHRjyE=",
+   "0JLRgdGRINC/0LvQvtGF0L4=",
+   "0KLQsNC6INGB0LXQsdC1LCDQvdC+INC/0L7QudC00ZHRgg==",
+   "0J7RgtC70LjRh9C90YvQuSDRgdC10YDQstC40YEsINCy0YHQtdC8INGB0L7QstC10YLRg9GO",
+   "0J3QuNGH0LXQs9C+INC+0YHQvtCx0LXQvdC90L7Qs9C+INC90LUg0L/RgNC+0LjQt9C+0YjQu9C+"
+ ]}}]}

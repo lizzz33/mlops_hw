@@ -1,0 +1,13 @@
+# Полный список (прямые + транзитивные); Dockerfile ставит с --no-deps,
+# чтобы tokenizers не притащил huggingface-hub (не нужен: токенизатор
+# читается с диска через from_file). Подробности: README.md.
+
+onnxruntime==1.32.0
+tokenizers==0.23.3
+grpcio==1.86.0
+grpcio-reflection==1.86.0
+protobuf==7.36.2
+flatbuffers==26.12.11
+numpy==2.5.5
+packaging==26.4
+typing_extensions==4.16.0
