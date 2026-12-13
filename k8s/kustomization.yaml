@@ -1,0 +1,13 @@
+# Применить всё разом: kubectl apply -k k8s/
+# (check.yaml и requests/ — конфигурация автопроверки, не k8s-ресурсы)
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - configmap.yaml
+  - secret.yaml
+  - pvc.yaml
+  - job-model-download.yaml
+  - feature-db.yaml
+  - deployment.yaml
+  - service.yaml
+  - hpa.yaml

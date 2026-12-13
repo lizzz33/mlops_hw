@@ -4,7 +4,9 @@ import time
 
 import grpc
 import pytest
+from grpc_health.v1 import health_pb2, health_pb2_grpc
 
+from service.feature_store import FeatureStoreError
 from service.pb import pb2, pb2_grpc
 from service.sentiment_model import SentimentModel
 from service.server import (
@@ -19,23 +21,31 @@ SETTINGS = Settings(grpc_port=0, grpc_workers=2, max_batch_size=4)
 MODEL_LOAD_TIMEOUT_S = 60
 
 
+def _wait_model_ready(stub) -> None:
+    deadline = time.monotonic() + MODEL_LOAD_TIMEOUT_S
+    while time.monotonic() < deadline:
+        if stub.ServerReady(pb2.ServerReadyRequest(), timeout=10).ready:
+            return
+        time.sleep(1)
+    pytest.fail(f"модель не загрузилась за {MODEL_LOAD_TIMEOUT_S} с")
+
+
 @pytest.fixture(scope="module")
-def stub():
+def model():
     model = SentimentModel(SETTINGS)
     model.start_loading()
+    return model
+
+
+@pytest.fixture(scope="module")
+def stub(model):
     server, port = build_server(model, SETTINGS)
     server.start()
     try:
         with grpc.insecure_channel(f"localhost:{port}") as channel:
             grpc.channel_ready_future(channel).result(timeout=10)
             s = pb2_grpc.GRPCInferenceServiceStub(channel)
-            deadline = time.monotonic() + MODEL_LOAD_TIMEOUT_S
-            while time.monotonic() < deadline:
-                if s.ServerReady(pb2.ServerReadyRequest(), timeout=10).ready:
-                    break
-                time.sleep(1)
-            else:
-                pytest.fail(f"модель не загрузилась за {MODEL_LOAD_TIMEOUT_S} с")
+            _wait_model_ready(s)
             yield s
     finally:
         server.stop(None).wait()
@@ -220,3 +230,133 @@ def test_infer_unknown_requested_output(stub):
     request = make_request(["текст"])
     request.outputs.add(name="NO_SUCH_OUTPUT")
     _assert_invalid_argument(stub, request)
+
+
+# --- grpc.health.v1 (пробы Kubernetes) ---
+
+
+@pytest.fixture(scope="module")
+def health_stub(model):
+    server, port = build_server(model, SETTINGS)
+    server.start()
+    try:
+        with grpc.insecure_channel(f"localhost:{port}") as channel:
+            grpc.channel_ready_future(channel).result(timeout=10)
+            yield health_pb2_grpc.HealthStub(channel)
+    finally:
+        server.stop(None).wait()
+
+
+def test_health_process_serving(health_stub):
+    response = health_stub.Check(health_pb2.HealthCheckRequest(), timeout=10)
+    assert response.status == health_pb2.HealthCheckResponse.SERVING
+
+
+def test_health_model_serving(health_stub):
+    request = health_pb2.HealthCheckRequest(service=SETTINGS.model_name)
+    assert health_stub.Check(request, timeout=10).status == health_pb2.HealthCheckResponse.SERVING
+
+
+def test_health_model_not_serving_until_loaded():
+    model = SentimentModel(SETTINGS)  # start_loading() не вызываем
+    server, port = build_server(model, SETTINGS)
+    server.start()
+    try:
+        with grpc.insecure_channel(f"localhost:{port}") as channel:
+            grpc.channel_ready_future(channel).result(timeout=10)
+            stub = health_pb2_grpc.HealthStub(channel)
+            request = health_pb2.HealthCheckRequest(service=SETTINGS.model_name)
+            response = stub.Check(request, timeout=10)
+    finally:
+        server.stop(None).wait()
+    assert response.status == health_pb2.HealthCheckResponse.NOT_SERVING
+
+
+def test_health_unknown_service(health_stub):
+    request = health_pb2.HealthCheckRequest(service="no-such-service")
+    with pytest.raises(grpc.RpcError) as exc_info:
+        health_stub.Check(request, timeout=10)
+    assert exc_info.value.code() == grpc.StatusCode.NOT_FOUND
+
+
+# --- база признаков (ДЗ2, доп. задание) ---
+
+FAKE_FEATURES = {
+    "review-1": "Превосходный сервис, всё работает быстро и чётко!",
+    "review-2": "Отвратительно: всё сломалось, поддержка молчит.",
+}
+
+
+class FakeStore:
+    def __init__(self, table: dict[str, str]) -> None:
+        self._table = dict(table)
+
+    def resolve(self, feature_ids):
+        return {i: self._table[i] for i in feature_ids if i in self._table}
+
+
+class BrokenStore:
+    def resolve(self, feature_ids):
+        raise FeatureStoreError("СУБД недоступна")
+
+
+@pytest.fixture(scope="module")
+def fs_stub(model):
+    server, port = build_server(model, SETTINGS, feature_store=FakeStore(FAKE_FEATURES))
+    server.start()
+    try:
+        with grpc.insecure_channel(f"localhost:{port}") as channel:
+            grpc.channel_ready_future(channel).result(timeout=10)
+            yield pb2_grpc.GRPCInferenceServiceStub(channel)
+    finally:
+        server.stop(None).wait()
+
+
+def test_infer_feature_refs(fs_stub):
+    response = fs_stub.ModelInfer(
+        make_request(["@review-1", "@review-2"])
+    )
+    outputs = {o.name: o for o in response.outputs}
+    labels = [b.decode("utf-8") for b in outputs[OUTPUT_LABEL].contents.bytes_contents]
+    assert labels == ["positive", "negative"]
+
+
+def test_infer_feature_refs_mixed_with_texts(fs_stub):
+    response = fs_stub.ModelInfer(
+        make_request(["@review-1", "Просто обычный текст без ссылки", "@review-2"])
+    )
+    outputs = {o.name: o for o in response.outputs}
+    labels = [b.decode("utf-8") for b in outputs[OUTPUT_LABEL].contents.bytes_contents]
+    assert labels[0] == "positive"
+    assert labels[2] == "negative"
+
+
+def test_infer_feature_ref_not_found(fs_stub):
+    with pytest.raises(grpc.RpcError) as exc_info:
+        fs_stub.ModelInfer(make_request(["@no-such-feature"]))
+    assert exc_info.value.code() == grpc.StatusCode.NOT_FOUND
+
+
+def test_infer_feature_ref_without_store(stub):
+    _assert_invalid_argument(stub, make_request(["@review-1"]))
+
+
+def test_infer_feature_store_error(model):
+    server, port = build_server(model, SETTINGS, feature_store=BrokenStore())
+    server.start()
+    try:
+        with grpc.insecure_channel(f"localhost:{port}") as channel:
+            grpc.channel_ready_future(channel).result(timeout=10)
+            s = pb2_grpc.GRPCInferenceServiceStub(channel)
+            with pytest.raises(grpc.RpcError) as exc_info:
+                s.ModelInfer(make_request(["@review-1"]), timeout=10)
+    finally:
+        server.stop(None).wait()
+    assert exc_info.value.code() == grpc.StatusCode.UNAVAILABLE
+
+
+def test_model_metadata_mentions_feature_store(fs_stub):
+    meta = fs_stub.ModelMetadata(
+        pb2.ModelMetadataRequest(name=SETTINGS.model_name), timeout=10
+    )
+    assert "feature_store" in meta.properties

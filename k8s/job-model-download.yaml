@@ -1,0 +1,48 @@
+# ДЗ2 п.4: Job кладёт артефакты модели на том inference-data.
+#
+# Источник артефактов — слои pinned-образа сервиса: ONNX-экспорт
+# версионируется вместе с образом (CI собирает его из репозитория), а сам
+# контейнер Job-а ничего не скачивает на этапе исполнения и не зависит от
+# доступности HuggingFace. Job материализует модель на PVC, после чего обе
+# реплики Deployment читают её readOnly по MODEL_PATH из ConfigMap.
+#
+# Job идёт root-ом (runAsUser: 0), т.к. свежий RWO-том принадлежит root;
+# файлы кладутся с правами 0644 и доступны на чтение непривилегированному
+# пользователю svc, от которого работает сервис.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: model-download
+  labels:
+    app: model-download
+spec:
+  backoffLimit: 3
+  template:
+    metadata:
+      labels:
+        app: model-download
+    spec:
+      restartPolicy: Never
+      securityContext:
+        runAsUser: 0
+      containers:
+        - name: download
+          image: ghcr.io/lizzz33/mlops_hw:0.2.0
+          imagePullPolicy: IfNotPresent
+          command: ["sh", "-c"]
+          args:
+            - |
+              set -eu
+              echo "Кладу артефакты модели из образа на том /data ..."
+              mkdir -p /data/models
+              cp -r /app/models/rubert-tiny-sentiment /data/models/
+              sync
+              ls -l /data/models/rubert-tiny-sentiment
+              echo "OK: модель на PVC inference-data"
+          volumeMounts:
+            - name: data
+              mountPath: /data
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: inference-data

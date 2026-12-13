@@ -1,0 +1,13 @@
+# ДЗ2 п.3: MODEL_NAME и MODEL_PATH передаются через ConfigMap.
+# Сервис загружает модель по MODEL_PATH (алиас MODEL_DIR из ДЗ1) и отдаёт
+# MODEL_NAME в метаданных (ModelMetadata.name, ответы ModelInfer).
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: inference-config
+  labels:
+    app: inference
+data:
+  MODEL_NAME: "sentiment"
+  # том inference-data (PVC) монтируется в поды readOnly -> /data
+  MODEL_PATH: "/data/models/rubert-tiny-sentiment"

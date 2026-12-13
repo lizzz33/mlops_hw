@@ -8,7 +8,9 @@ import uuid
 from concurrent import futures
 
 import grpc
+from grpc_health.v1 import health, health_pb2, health_pb2_grpc
 
+from .feature_store import FeatureStore, FeatureStoreError
 from .pb import pb2, pb2_grpc
 from .sentiment_model import SentimentModel
 from .settings import Settings
@@ -19,13 +21,53 @@ INPUT_TEXT = "TEXT"
 OUTPUT_LABEL = "PREDICTED_LABEL"
 OUTPUT_PROBABILITIES = "PROBABILITIES"
 
+# Префикс ссылки на признак в базе: "@<id>" заменяется текстом из базы
+FEATURE_PREFIX = "@"
+
 ALL_OUTPUTS = (OUTPUT_LABEL, OUTPUT_PROBABILITIES)
 
 
-class InferenceServicer(pb2_grpc.GRPCInferenceServiceServicer):
+class OipHealthServicer(health.HealthServicer):
+    """grpc.health.v1.Health для родных gRPC-проб Kubernetes.
+
+    ``service=""`` (livenessProbe) — процесс жив, отвечает сразу после старта;
+    ``service=<model_name>`` (readinessProbe) — SERVING только когда модель
+    загружена. Семантика повторяет ServerLive/ServerReady из контракта OIP.
+    """
+
     def __init__(self, model: SentimentModel, settings: Settings) -> None:
+        super().__init__()
         self._model = model
         self._settings = settings
+
+    def Check(self, request, context) -> health_pb2.HealthCheckResponse:
+        status = health_pb2.HealthCheckResponse
+        if request.service == "":
+            return status(status=status.SERVING)
+        if request.service == self._settings.model_name:
+            state = status.SERVING if self._model.is_ready() else status.NOT_SERVING
+            return status(status=state)
+        context.abort(
+            grpc.StatusCode.NOT_FOUND,
+            f"сервис {request.service!r} неизвестен; доступны '' (процесс) и "
+            f"'{self._settings.model_name}' (модель)",
+        )
+
+
+class InferenceServicer(pb2_grpc.GRPCInferenceServiceServicer):
+    def __init__(
+        self,
+        model: SentimentModel,
+        settings: Settings,
+        feature_store: FeatureStore | None = None,
+    ) -> None:
+        self._model = model
+        self._settings = settings
+        if feature_store is None and settings.feature_store_enabled:
+            feature_store = FeatureStore.from_settings(settings)
+        self._store = feature_store
+        if self._store is not None:
+            LOGGER.info("База признаков настроена: ссылки '%s<id>' разрешаются из БД", FEATURE_PREFIX)
 
     def ServerLive(self, request, context) -> pb2.ServerLiveResponse:
         return pb2.ServerLiveResponse(live=True)
@@ -71,7 +113,7 @@ class InferenceServicer(pb2_grpc.GRPCInferenceServiceServicer):
                     shape=[-1, len(labels)],
                 ),
             ],
-            properties={"labels": ",".join(labels)},
+            properties=self._metadata_properties(labels),
         )
 
     def ModelInfer(self, request, context) -> pb2.ModelInferResponse:
@@ -85,6 +127,7 @@ class InferenceServicer(pb2_grpc.GRPCInferenceServiceServicer):
             context.abort(grpc.StatusCode.UNAVAILABLE, self._not_ready_message())
 
         texts = self._parse_inputs(request, context)
+        texts = self._resolve_features(texts, context)
         requested_outputs = self._parse_requested_outputs(request, context)
 
         try:
@@ -130,6 +173,53 @@ class InferenceServicer(pb2_grpc.GRPCInferenceServiceServicer):
 
     def _is_our_model(self, name: str) -> bool:
         return name in ("", self._settings.model_name)
+
+    def _metadata_properties(self, labels: list[str]) -> dict[str, str]:
+        properties = {"labels": ",".join(labels)}
+        if self._store is not None:
+            properties["feature_store"] = (
+                f"{FEATURE_PREFIX}<id> разрешается из базы признаков"
+            )
+        return properties
+
+    def _resolve_features(self, texts: list[str], context) -> list[str]:
+        """Заменить ссылки ``@<id>`` текстами из базы признаков."""
+        refs = [
+            (i, text[len(FEATURE_PREFIX) :])
+            for i, text in enumerate(texts)
+            if text.startswith(FEATURE_PREFIX)
+        ]
+        if not refs:
+            return texts
+        if self._store is None:
+            context.abort(
+                grpc.StatusCode.INVALID_ARGUMENT,
+                f"ссылки '{FEATURE_PREFIX}<id>' не поддерживаются: база признаков "
+                "не настроена (DB_HOST/DB_NAME/DB_USER/DB_PASSWORD)",
+            )
+        ids = [feature_id for _, feature_id in refs]
+        if any(not feature_id for feature_id in ids):
+            context.abort(
+                grpc.StatusCode.INVALID_ARGUMENT,
+                f"пустой идентификатор признака в {FEATURE_PREFIX!r}+id",
+            )
+        try:
+            found = self._store.resolve(ids)
+        except FeatureStoreError as exc:
+            context.abort(
+                grpc.StatusCode.UNAVAILABLE,
+                f"база признаков недоступна: {exc}",
+            )
+        missing = [feature_id for feature_id in ids if feature_id not in found]
+        if missing:
+            context.abort(
+                grpc.StatusCode.NOT_FOUND,
+                f"признак(и) не найдены в базе: {', '.join(missing)}",
+            )
+        resolved = list(texts)
+        for i, feature_id in refs:
+            resolved[i] = found[feature_id]
+        return resolved
 
     def _not_ready_message(self) -> str:
         error = self._model.load_error()
@@ -223,7 +313,11 @@ class InferenceServicer(pb2_grpc.GRPCInferenceServiceServicer):
         return requested
 
 
-def build_server(model: SentimentModel, settings: Settings) -> tuple[grpc.Server, int]:
+def build_server(
+    model: SentimentModel,
+    settings: Settings,
+    feature_store: FeatureStore | None = None,
+) -> tuple[grpc.Server, int]:
     server = grpc.server(
         futures.ThreadPoolExecutor(max_workers=settings.grpc_workers),
         options=[
@@ -233,14 +327,20 @@ def build_server(model: SentimentModel, settings: Settings) -> tuple[grpc.Server
         ],
     )
     pb2_grpc.add_GRPCInferenceServiceServicer_to_server(
-        InferenceServicer(model, settings), server
+        InferenceServicer(model, settings, feature_store), server
+    )
+    health_pb2_grpc.add_HealthServicer_to_server(
+        OipHealthServicer(model, settings), server
     )
 
     try:
         from grpc_reflection.v1alpha import reflection
 
-        service_name = pb2.DESCRIPTOR.services_by_name["GRPCInferenceService"].full_name
-        reflection.enable_server_reflection((service_name, reflection.SERVICE_NAME), server)
+        oip_name = pb2.DESCRIPTOR.services_by_name["GRPCInferenceService"].full_name
+        health_name = health_pb2.DESCRIPTOR.services_by_name["Health"].full_name
+        reflection.enable_server_reflection(
+            (oip_name, health_name, reflection.SERVICE_NAME), server
+        )
     except ImportError:  # pragma: no cover
         LOGGER.warning("grpcio-reflection не установлен: reflection отключён")
 

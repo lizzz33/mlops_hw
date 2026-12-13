@@ -1,0 +1,21 @@
+{
+  "model_name": "sentiment",
+  "id": "demo-feature-1",
+  "inputs": [
+    {
+      "name": "TEXT",
+      "datatype": "BYTES",
+      "shape": [2, 1],
+      "contents": {
+        "bytes_contents": [
+          "QHJldmlldy0x",
+          "QHJldmlldy0y"
+        ]
+      }
+    }
+  ],
+  "outputs": [
+    { "name": "PREDICTED_LABEL" },
+    { "name": "PROBABILITIES" }
+  ]
+}

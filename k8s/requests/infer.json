@@ -1,0 +1,21 @@
+{
+  "model_name": "sentiment",
+  "id": "demo-infer-1",
+  "inputs": [
+    {
+      "name": "TEXT",
+      "datatype": "BYTES",
+      "shape": [2, 1],
+      "contents": {
+        "bytes_contents": [
+          "0J/RgNC40LLQtdGCLCDRgdC10YDQstC40YEg0YDQsNCx0L7RgtCw0LXRgiDQvtGC0LvQuNGH0L3QviE=",
+          "0Jog0YHQvtC20LDQu9C10L3QuNGOLCDQstGB0ZEg0YHQu9C+0LzQsNC70L7RgdGMLg=="
+        ]
+      }
+    }
+  ],
+  "outputs": [
+    { "name": "PREDICTED_LABEL" },
+    { "name": "PROBABILITIES" }
+  ]
+}

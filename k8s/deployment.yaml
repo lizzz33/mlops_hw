@@ -1,0 +1,107 @@
+# ДЗ2 п.1: Deployment из двух реплик с зафиксированной версией образа
+#          (0.2.0) и requests/limits по CPU и RAM.
+#     п.4: PVC inference-data смонтирован readOnly в обе реплики.
+#     п.5: readinessProbe — gRPC grpc.health.v1.Health по сервису
+#          'sentiment' (= MODEL_NAME): SERVING только после загрузки модели;
+#          livenessProbe — тот же Health по service='' (процесс жив).
+#     п.8: креды базы признаков приходят из Secret inference-db.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: inference
+  labels:
+    app: inference
+spec:
+  replicas: 2
+  revisionHistoryLimit: 5  # запас на kubectl rollout undo (ДЗ2 п.6)
+  selector:
+    matchLabels:
+      app: inference
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+  template:
+    metadata:
+      labels:
+        app: inference
+    spec:
+      # модель должна оказаться на томе (Job model-download) до старта
+      # контейнера: ждём файл, максимум 300 секунд
+      initContainers:
+        - name: wait-for-model
+          image: busybox:1.36
+          command:
+            - sh
+            - -c
+            - |
+              n=0
+              until [ -f /data/models/rubert-tiny-sentiment/model.onnx ]; do
+                sleep 2; n=$((n+2))
+                if [ "$n" -ge 300 ]; then
+                  echo "модель не появилась за 300с — проверьте Job model-download" >&2
+                  exit 1
+                fi
+              done
+              echo "модель на месте"
+          volumeMounts:
+            - name: data
+              mountPath: /data
+              readOnly: true
+      containers:
+        - name: inference
+          image: ghcr.io/lizzz33/mlops_hw:0.2.0
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: grpc
+              containerPort: 8081
+          # MODEL_NAME и MODEL_PATH — из ConfigMap (ДЗ2 п.3)
+          envFrom:
+            - configMapRef:
+                name: inference-config
+          # креды базы признаков — из Secret (ДЗ2 п.8)
+          env:
+            - name: DB_HOST
+              valueFrom:
+                secretKeyRef: { name: inference-db, key: DB_HOST }
+            - name: DB_PORT
+              valueFrom:
+                secretKeyRef: { name: inference-db, key: DB_PORT }
+            - name: DB_NAME
+              valueFrom:
+                secretKeyRef: { name: inference-db, key: DB_NAME }
+            - name: DB_USER
+              valueFrom:
+                secretKeyRef: { name: inference-db, key: DB_USER }
+            - name: DB_PASSWORD
+              valueFrom:
+                secretKeyRef: { name: inference-db, key: DB_PASSWORD }
+          resources:
+            requests:
+              cpu: 500m
+              memory: 512Mi
+            limits:
+              cpu: "1"
+              memory: 768Mi
+          readinessProbe:
+            grpc:
+              port: 8081
+              service: sentiment  # == MODEL_NAME из inference-config
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 3
+          livenessProbe:
+            grpc:
+              port: 8081  # service='' — процесс жив
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+          volumeMounts:
+            - name: data
+              mountPath: /data
+              readOnly: true
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: inference-data

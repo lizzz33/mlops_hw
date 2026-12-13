@@ -1,0 +1,100 @@
+# ДЗ2 п.8 (доп.): тестовая база признаков — PostgreSQL.
+# Таблица features(id, text): инференс-запрос со ссылкой '@<id>' во входном
+# тензоре TEXT получает текст из базы, т.е. результат зависит от её
+# содержимого (пример — k8s/requests/infer_feature.json).
+#
+# Данные — emptyDir + init-SQL через /docker-entrypoint-initdb.d: это
+# тестовая база, при пересоздании пода она засеивается заново.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: feature-db-init
+  labels:
+    app: feature-db
+data:
+  001-features.sql: |
+    CREATE TABLE IF NOT EXISTS features (
+      id   TEXT PRIMARY KEY,
+      text TEXT NOT NULL
+    );
+    INSERT INTO features (id, text) VALUES
+      ('review-1', 'Превосходный сервис! Быстро, качественно, обязательно вернусь ещё.'),
+      ('review-2', 'Ужасно: всё сломалось на ровном месте, поддержка молчит.'),
+      ('review-3', 'Поезд прибывает на второй путь, стоянка две минуты.')
+    ON CONFLICT (id) DO UPDATE SET text = EXCLUDED.text;
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: feature-db
+  labels:
+    app: feature-db
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: feature-db
+  template:
+    metadata:
+      labels:
+        app: feature-db
+    spec:
+      containers:
+        - name: postgres
+          image: postgres:16.9-alpine
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: postgres
+              containerPort: 5432
+          env:
+            - name: POSTGRES_USER
+              valueFrom:
+                secretKeyRef: { name: inference-db, key: DB_USER }
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef: { name: inference-db, key: DB_PASSWORD }
+            - name: POSTGRES_DB
+              valueFrom:
+                secretKeyRef: { name: inference-db, key: DB_NAME }
+          readinessProbe:
+            tcpSocket:
+              port: 5432
+            periodSeconds: 5
+          livenessProbe:
+            tcpSocket:
+              port: 5432
+            periodSeconds: 10
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 256Mi
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/postgresql/data
+            - name: init-sql
+              mountPath: /docker-entrypoint-initdb.d
+              readOnly: true
+      volumes:
+        - name: data
+          emptyDir: {}
+        - name: init-sql
+          configMap:
+            name: feature-db-init
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: feature-db
+  labels:
+    app: feature-db
+spec:
+  type: ClusterIP
+  selector:
+    app: feature-db
+  ports:
+    - name: postgres
+      port: 5432
+      targetPort: postgres

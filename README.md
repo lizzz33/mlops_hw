@@ -24,14 +24,16 @@ scripts/export_onnx.py            экспорт модели HF -> ONNX (лок
 models/rubert-tiny-sentiment/     артефакты экспорта: model.onnx, tokenizer.json, labels.json
 docs/                             model_choice.md, методика и отчёт нагрузочного тестирования
 loadtest/                         пейлоады ghz + парсер отчётов
+k8s/                              манифесты ДЗ2 + check.yaml + примеры запросов (см. k8s/README.md)
 service/
   settings.py                     конфигурация из переменных окружения
   sentiment_model.py              обёртка модели: фоновая загрузка + predict()
+  feature_store.py                база признаков PostgreSQL (ДЗ2, опционально)
   server.py                       gRPC-сервер: все RPC контракта + валидация
   client.py                       демо-клиент
   healthcheck.py                  проба для Docker/K8s (ServerReady)
   pb/                             СГЕНЕРИРОВАННЫЕ стабы (make protos)
-tests/test_service.py             интеграционные тесты (реальный gRPC-сервер)
+tests/                            интеграционные тесты (реальный gRPC-сервер)
 ```
 
 ## Контракт
@@ -154,7 +156,8 @@ make test
 
 | Переменная | По умолчанию | Описание |
 |---|---|---|
-| `MODEL_DIR` | `models/rubert-tiny-sentiment` | каталог артефактов ONNX (model.onnx, tokenizer.json, labels.json) |
+| `MODEL_PATH` | `models/rubert-tiny-sentiment` | каталог артефактов ONNX (ДЗ2; приоритетнее `MODEL_DIR`) |
+| `MODEL_DIR` | `models/rubert-tiny-sentiment` | то же, имя из ДЗ1 (используется, если `MODEL_PATH` не задан) |
 | `MODEL_NAME` | `sentiment` | имя модели в контракте OIP |
 | `MODEL_VERSION` | `1` | версия модели |
 | `GRPC_HOST` | `[::]` | адрес прослушивания |
@@ -164,7 +167,12 @@ make test
 | `MAX_BATCH_SIZE` | `32` | максимум текстов в одном запросе |
 | `MAX_TEXT_LENGTH` | `512` | максимум токенов (транкация) |
 | `SERVER_NAME` | `mlops-sentiment-grpc` | имя в `ServerMetadata` |
-| `SERVER_VERSION` | `0.1.0` | версия в `ServerMetadata` |
+| `SERVER_VERSION` | `0.2.1` | версия в `ServerMetadata` |
+| `DB_HOST` | — | база признаков PostgreSQL (ДЗ2): пусто — базы нет, `@<id>` отклоняется |
+| `DB_PORT` | `5432` | порт базы признаков |
+| `DB_NAME` | — | имя базы |
+| `DB_USER` | — | пользователь базы |
+| `DB_PASSWORD` | — | пароль базы |
 
 ## CI/CD: сборка и поставка
 
@@ -198,6 +206,31 @@ docker run --rm -p 8081:8081 ghcr.io/lizzz33/mlops_hw:latest
 прогона — [docs/load_testing_report.md](docs/load_testing_report.md):
 потолок RPS и p99 одиночного инстанса, эффект батча, поведение health-чеков
 под насыщением.
+
+## ДЗ2: Kubernetes
+
+Манифесты и инструкция по развёртыванию/проверке — [k8s/README.md](k8s/README.md),
+параметры автопроверки — [k8s/check.yaml](k8s/check.yaml). Коротко:
+
+- **Deployment `inference`**: 2 реплики, образ зафиксирован тегом
+  (`ghcr.io/lizzz33/mlops_hw:0.2.1`), requests/limits CPU+RAM;
+- **ClusterIP Service `inference:8081`** (gRPC, пример запроса —
+  [k8s/requests/infer.json](k8s/requests/infer.json));
+- **ConfigMap `inference-config`**: `MODEL_NAME`/`MODEL_PATH`;
+- **PVC `inference-data`** + **Job `model-download`**: модель кладётся Job-ом
+  на том и монтируется в обе реплики readOnly;
+- **Пробы**: readinessProbe — gRPC `grpc.health.v1.Health` по сервису
+  `sentiment` (Ready только после загрузки модели), livenessProbe — по
+  `service=''` (процесс жив);
+- доп. задания: **обновление/откат** (образы 0.2.0/0.2.1, различаются
+  версией в `ServerMetadata`), **HPA** 2..3 реплики по CPU, **база
+  признаков** PostgreSQL — креды в Secret `inference-db`, запрос со ссылкой
+  `@<id>` в тензоре TEXT разрешается текстом из базы.
+
+Изменения в самом сервисе (вошли в 0.2.x): переменная `MODEL_PATH` (алиас
+`MODEL_DIR`), стандартный health-сервис `grpc.health.v1` для родных
+gRPC-проб Kubernetes, опциональная база признаков (`@<id>` → текст из
+PostgreSQL, креды через `DB_*`).
 
 ## Дальнейшие шаги
 

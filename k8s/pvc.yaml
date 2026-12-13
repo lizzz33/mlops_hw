@@ -1,0 +1,18 @@
+# ДЗ2 п.4: PVC под артефакты модели (model.onnx, tokenizer.json, labels.json).
+# Заполняется Job-ом model-download, монтируется в обе реплики readOnly.
+#
+# Внимание: ReadWriteOnce — обе реплики обязаны жить на одном узле (kind/
+# minikube — один узел). Для мультиузлового кластера понадобится класс
+# хранения с ReadOnlyMany/ReadWriteMany (NFS, CephFS и т.п.).
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: inference-data
+  labels:
+    app: inference
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 1Gi

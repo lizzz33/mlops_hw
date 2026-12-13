@@ -34,12 +34,25 @@ class Settings:
     max_text_length: int = 512
 
     server_name: str = "mlops-sentiment-grpc"
-    server_version: str = "0.1.0"
+    server_version: str = "0.2.0"
+
+    # База признаков (ДЗ2, доп. задание): id -> текст для инференса.
+    # Пустой host = база не настроена, ссылки @id отклоняются.
+    db_host: str = ""
+    db_port: int = 5432
+    db_name: str = ""
+    db_user: str = ""
+    db_password: str = ""
+
+    @property
+    def feature_store_enabled(self) -> bool:
+        return bool(self.db_host and self.db_name and self.db_user and self.db_password)
 
     @classmethod
     def from_env(cls) -> "Settings":
         return cls(
-            model_dir=_env_str("MODEL_DIR", cls.model_dir),
+            # MODEL_PATH — основной (ДЗ2), MODEL_DIR оставлен для совместимости с ДЗ1
+            model_dir=_env_str("MODEL_PATH", _env_str("MODEL_DIR", cls.model_dir)),
             model_name=_env_str("MODEL_NAME", cls.model_name),
             model_version=_env_str("MODEL_VERSION", cls.model_version),
             grpc_host=_env_str("GRPC_HOST", cls.grpc_host),
@@ -50,4 +63,9 @@ class Settings:
             max_text_length=_env_int("MAX_TEXT_LENGTH", cls.max_text_length),
             server_name=_env_str("SERVER_NAME", cls.server_name),
             server_version=_env_str("SERVER_VERSION", cls.server_version),
+            db_host=_env_str("DB_HOST", cls.db_host),
+            db_port=_env_int("DB_PORT", cls.db_port),
+            db_name=_env_str("DB_NAME", cls.db_name),
+            db_user=_env_str("DB_USER", cls.db_user),
+            db_password=_env_str("DB_PASSWORD", cls.db_password),
         )

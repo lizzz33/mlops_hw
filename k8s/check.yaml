@@ -1,0 +1,36 @@
+# Параметры автопроверки ДЗ2. Манифесты в этом каталоге применять:
+#   kubectl apply -k k8s/
+# (этот файл — конфиг автопроверки, не k8s-ресурс)
+# Порядок сходимости: Job model-download заполняет PVC inference-data,
+# initContainer реплик ждёт файл модели, readiness включается после загрузки.
+
+transport: grpc            # ДЗ1: KServe Open Inference Protocol поверх gRPC
+port: 8081                 # порт ClusterIP Service `inference`
+service: inference         # inference.default.svc.cluster.local:8081
+example_request: k8s/requests/infer.json   # grpcurl-JSON, как выполнить — k8s/README.md
+
+# Выбранные дополнительные задания (6, 7, 8 — все).
+extra:
+  # п.6: две версии образа; различаются версией в ServerMetadata
+  # (RPC inference.GRPCInferenceService/ServerMetadata, запрос:
+  #  k8s/requests/server_metadata.json) и MODEL-метаданных.
+  # обновление:  kubectl set image deployment/inference inference=ghcr.io/lizzz33/mlops_hw:0.2.0
+  # откат:        kubectl rollout undo deployment/inference
+  update_rollback:
+    image_v1: ghcr.io/lizzz33/mlops_hw:0.1.0   # ServerMetadata.version == "0.1.0"
+    image_v2: ghcr.io/lizzz33/mlops_hw:0.2.0   # ServerMetadata.version == "0.2.0"
+    metadata_request: k8s/requests/server_metadata.json
+    rpc: inference.GRPCInferenceService/ServerMetadata
+
+  # п.7: HPA по CPU (нужен metrics-server), демо-нагрузка — в k8s/README.md
+  hpa:
+    min_replicas: 2
+    max_replicas: 3
+    cpu_target_utilization: 60   # % от requests.cpu=500m
+
+  # п.8: тестовая база признаков (PostgreSQL feature-db), креды в Secret;
+  # '@review-1'/'@review-2' во входном тензоре -> тексты из таблицы features,
+  # т.е. результат запроса зависит от содержимого базы
+  feature_db:
+    secret: inference-db
+    example_request: k8s/requests/infer_feature.json

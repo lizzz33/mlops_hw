@@ -1,0 +1,18 @@
+# ДЗ2 п.2: ClusterIP Service для gRPC-инференса.
+# Пример запроса: k8s/requests/infer.json (как выполнить — k8s/README.md).
+apiVersion: v1
+kind: Service
+metadata:
+  name: inference
+  labels:
+    app: inference
+spec:
+  type: ClusterIP
+  selector:
+    app: inference
+  ports:
+    - name: grpc
+      port: 8081
+      targetPort: grpc
+      protocol: TCP
+      appProtocol: grpc
