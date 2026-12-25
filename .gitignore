@@ -9,3 +9,7 @@ loadtest/*.html
 loadtest/stats_*.txt
 .idea/
 .vscode/
+
+# артефакты чекера ДЗ2 (бинарник и отчёты прогонов)
+hw2-*-amd64*
+hw2-*.json

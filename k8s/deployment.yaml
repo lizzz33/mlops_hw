@@ -1,11 +1,13 @@
 # ДЗ2 п.1: Deployment из двух реплик с зафиксированной версией образа
-#          (0.2.1) и requests/limits по CPU и RAM.
+#          (0.2.2) и requests/limits по CPU и RAM.
 #     п.4: PVC inference-data смонтирован readOnly в обе реплики.
-#     п.5: readinessProbe — exec service.healthcheck (RPC ServerReady):
-#          Ready только после загрузки модели и не зависит от MODEL_NAME,
-#          поэтому смена имени в ConfigMap (п.3) не вешает rollout;
-#          livenessProbe — native gRPC grpc.health.v1.Health по service=''
-#          (процесс жив).
+#     п.5: обе пробы — native gRPC grpc.health.v1.Health:
+#          readinessProbe по service='sentiment' — SERVING только после
+#          загрузки модели (0.2.2 отвечает по любому имени, поэтому смена
+#          MODEL_NAME в ConfigMap из п.3 не вешает Ready; 0.2.1 — только
+#          по точному имени, что нужно для отката из п.6; exec-проба не
+#          годилась — под CPU-нагрузкой HPA-теста таймаутится в cgroup пода);
+#          livenessProbe по service='' — процесс жив.
 #     п.8: креды базы признаков приходят из Secret inference-db.
 apiVersion: apps/v1
 kind: Deployment
@@ -53,7 +55,7 @@ spec:
               readOnly: true
       containers:
         - name: inference
-          image: ghcr.io/lizzz33/mlops_hw:0.2.1
+          image: ghcr.io/lizzz33/mlops_hw:0.2.2
           imagePullPolicy: IfNotPresent
           ports:
             - name: grpc
@@ -70,12 +72,6 @@ spec:
             - name: DB_PORT
               valueFrom:
                 secretKeyRef: { name: inference-db, key: DB_PORT }
-            - name: DB_NAME
-              valueFrom:
-                secretKeyRef: { name: inference-db, key: DB_NAME }
-            - name: DB_USER
-              valueFrom:
-                secretKeyRef: { name: inference-db, key: DB_USER }
             - name: DB_PASSWORD
               valueFrom:
                 secretKeyRef: { name: inference-db, key: DB_PASSWORD }
@@ -87,12 +83,14 @@ spec:
               cpu: "1"
               memory: 768Mi
           readinessProbe:
-            # ServerReady = модель загружена; имя модели не участвует,
-            # иначе переименование в ConfigMap (п.3) оставляло под NotReady
-            exec:
-              command: ["python", "-m", "service.healthcheck"]
+            grpc:
+              port: 8081
+              # 'sentiment' отвечает и старый servicer (точное имя модели,
+              # образ 0.2.1 для теста отката), и новый (любое имя) — иначе
+              # откат на 0.2.1 зависал бы на NotReady
+              service: sentiment
             periodSeconds: 5
-            timeoutSeconds: 5
+            timeoutSeconds: 3
             failureThreshold: 3
           livenessProbe:
             grpc:

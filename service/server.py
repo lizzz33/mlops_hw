@@ -30,9 +30,11 @@ ALL_OUTPUTS = (OUTPUT_LABEL, OUTPUT_PROBABILITIES)
 class OipHealthServicer(health.HealthServicer):
     """grpc.health.v1.Health для родных gRPC-проб Kubernetes.
 
-    ``service=""`` (livenessProbe) — процесс жив, отвечает сразу после старта;
-    ``service=<model_name>`` (readinessProbe) — SERVING только когда модель
-    загружена. Семантика повторяет ServerLive/ServerReady из контракта OIP.
+    ``service=""`` (livenessProbe) — процесс жив, отвечает сразу после старта.
+    Любое непустое имя (readinessProbe задаёт константу, например "model") —
+    SERVING только когда модель загружена. Имя не привязано к MODEL_NAME:
+    проверка смены имени модели перезапишет ConfigMap, а проба с зашитым
+    старым именем навсегда уронила бы Ready.
     """
 
     def __init__(self, model: SentimentModel, settings: Settings) -> None:
@@ -44,14 +46,8 @@ class OipHealthServicer(health.HealthServicer):
         status = health_pb2.HealthCheckResponse
         if request.service == "":
             return status(status=status.SERVING)
-        if request.service == self._settings.model_name:
-            state = status.SERVING if self._model.is_ready() else status.NOT_SERVING
-            return status(status=state)
-        context.abort(
-            grpc.StatusCode.NOT_FOUND,
-            f"сервис {request.service!r} неизвестен; доступны '' (процесс) и "
-            f"'{self._settings.model_name}' (модель)",
-        )
+        state = status.SERVING if self._model.is_ready() else status.NOT_SERVING
+        return status(status=state)
 
 
 class InferenceServicer(pb2_grpc.GRPCInferenceServiceServicer):

@@ -7,32 +7,28 @@
 transport: grpc            # ДЗ1: KServe Open Inference Protocol поверх gRPC
 port: 8081                 # порт ClusterIP Service `inference`
 service: inference         # inference.default.svc.cluster.local:8081
-example_request: k8s/requests/infer.json   # grpcurl-JSON, как выполнить — k8s/README.md
+request: requests/infer.json   # пример inference-запроса (grpcurl-JSON); путь относительно k8s/
 
-# Выбранные дополнительные задания (6, 7, 8 — все).
-extra:
-  # п.6: две версии образа; различаются версией в ServerMetadata
-  # (RPC inference.GRPCInferenceService/ServerMetadata, запрос:
-  #  k8s/requests/server_metadata.json).
-  # В качестве v1/v2 взяты сборки 0.2.0/0.2.1, а не 0.1.0 из ДЗ1: 0.1.x
-  # не обслуживает grpc.health.v1, который нужен gRPC-пробам из п.5.
-  # обновление:  kubectl set image deployment/inference inference=ghcr.io/lizzz33/mlops_hw:0.2.1
-  # откат:        kubectl rollout undo deployment/inference
-  update_rollback:
-    image_v1: ghcr.io/lizzz33/mlops_hw:0.2.0   # ServerMetadata.version == "0.2.0"
-    image_v2: ghcr.io/lizzz33/mlops_hw:0.2.1   # ServerMetadata.version == "0.2.1"
-    metadata_request: k8s/requests/server_metadata.json
-    rpc: inference.GRPCInferenceService/ServerMetadata
+# п.6 (доп.): второй версионированный образ для проверки обновления/отката.
+# Метаданные различаются в ModelMetadata.versions:
+#   0.2.2 -> ["1.1"], 0.2.1 -> ["1"] (и ServerMetadata 0.2.2 / 0.2.1).
+updateImage: ghcr.io/lizzz33/mlops_hw:0.2.1
 
-  # п.7: HPA по CPU (нужен metrics-server), демо-нагрузка — в k8s/README.md
-  hpa:
-    min_replicas: 2
-    max_replicas: 3
-    cpu_target_utilization: 60   # % от requests.cpu=500m
+# п.7 (доп.): HPA описан в hpa.yaml (inference, 2..3 реплики по CPU,
+# 60% от requests.cpu=500m); проверка нагоняет нагрузку и ждёт scale-up.
 
-  # п.8: тестовая база признаков (PostgreSQL feature-db), креды в Secret;
-  # '@review-1'/'@review-2' во входном тензоре -> тексты из таблицы features,
-  # т.е. результат запроса зависит от содержимого базы
-  feature_db:
-    secret: inference-db
-    example_request: k8s/requests/infer_feature.json
+# п.8 (доп.): тестовая база признаков — Redis (deployment feature-db,
+# креды в Secret inference-db). Проверка разворачивает собственный Redis,
+# делает временную копию deployment ниже, подменяет DB_HOST (hostEnv) и
+# сеет признаки (keys); запрос db.json со ссылками @id должен дать
+# ожидания до (before) и после (mutate) изменения признака.
+db:
+  deployment: inference      # из какого деплоя делать временную копию
+  hostEnv: DB_HOST           # env-переменная с адресом базы (подменяется)
+  passwordEnv: DB_PASSWORD   # env-переменная с паролем (ключ в Secret)
+  keys:                      # признак: id -> начальный текст (SET)
+    review-1: "Превосходный сервис! Быстро, качественно, обязательно вернусь ещё."
+    review-2: "Ужасно: всё сломалось на ровном месте, поддержка молчит."
+  mutate:                    # изменение признака перед вторым запросом
+    review-1: "Всё ужасно, больше ни за что не вернусь."
+  request: requests/db.json

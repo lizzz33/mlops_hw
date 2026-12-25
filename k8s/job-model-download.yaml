@@ -27,7 +27,7 @@ spec:
         runAsUser: 0
       containers:
         - name: download
-          image: ghcr.io/lizzz33/mlops_hw:0.2.0
+          image: ghcr.io/lizzz33/mlops_hw:0.2.2
           imagePullPolicy: IfNotPresent
           command: ["sh", "-c"]
           args:

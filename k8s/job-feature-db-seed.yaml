@@ -1,0 +1,38 @@
+# ДЗ2 п.8 (доп.): сид тестовой базы признаков — ключи review-1..3.
+# Отдельный Job (а не initContainer пода базы): init выполняется до старта
+# redis-контейнера и не смог бы подключиться. Ждём готовности Service,
+# затем SET три признака для демо из k8s/README.md (проверка ДЗ сеет свои).
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: feature-db-seed
+  labels:
+    app: feature-db
+spec:
+  backoffLimit: 5
+  template:
+    metadata:
+      labels:
+        app: feature-db-seed
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: seed
+          image: redis:7.4.2-alpine
+          imagePullPolicy: IfNotPresent
+          env:
+            - name: DB_PASSWORD
+              valueFrom:
+                secretKeyRef: { name: inference-db, key: DB_PASSWORD }
+          command: ["sh", "-c"]
+          args:
+            - |
+              set -eu
+              n=0
+              until redis-cli --no-auth-warning -a "$DB_PASSWORD" -h feature-db ping | grep -q PONG; do
+                sleep 1; n=$((n+1)); [ "$n" -ge 60 ] && { echo "redis не поднялся за 60с" >&2; exit 1; }
+              done
+              redis-cli --no-auth-warning -a "$DB_PASSWORD" -h feature-db SET review-1 'Превосходный сервис! Быстро, качественно, обязательно вернусь ещё.'
+              redis-cli --no-auth-warning -a "$DB_PASSWORD" -h feature-db SET review-2 'Ужасно: всё сломалось на ровном месте, поддержка молчит.'
+              redis-cli --no-auth-warning -a "$DB_PASSWORD" -h feature-db SET review-3 'Поезд прибывает на второй путь, стоянка две минуты.'
+              echo "OK: признаки review-1..3 засеяны"

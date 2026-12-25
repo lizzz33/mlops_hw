@@ -1,6 +1,6 @@
 {
   "model_name": "sentiment",
-  "id": "demo-feature-1",
+  "id": "db-demo-1",
   "inputs": [
     {
       "name": "TEXT",
@@ -15,7 +15,8 @@
     }
   ],
   "outputs": [
-    { "name": "PREDICTED_LABEL" },
-    { "name": "PROBABILITIES" }
-  ]
+    { "name": "PREDICTED_LABEL" }
+  ],
+  "before": ["positive", "negative"],
+  "after": ["negative", "negative"]
 }

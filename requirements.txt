@@ -12,7 +12,3 @@ flatbuffers==26.12.11
 numpy==2.5.5
 packaging==26.4
 typing_extensions==4.16.0
-# база признаков (ДЗ2): psycopg + бинарь; транзитивно нужен только
-# typing_extensions, уже зафиксированный выше
-psycopg==3.3.10
-psycopg-binary==3.3.10

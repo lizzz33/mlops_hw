@@ -8,6 +8,7 @@ resources:
   - pvc.yaml
   - job-model-download.yaml
   - feature-db.yaml
+  - job-feature-db-seed.yaml
   - deployment.yaml
   - service.yaml
   - hpa.yaml

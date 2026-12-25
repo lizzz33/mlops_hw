@@ -272,11 +272,12 @@ def test_health_model_not_serving_until_loaded():
     assert response.status == health_pb2.HealthCheckResponse.NOT_SERVING
 
 
-def test_health_unknown_service(health_stub):
+def test_health_any_name_tracks_model_readiness(health_stub):
+    # непустое имя — не привязано к MODEL_NAME (смена имени модели не роняет Ready)
     request = health_pb2.HealthCheckRequest(service="no-such-service")
-    with pytest.raises(grpc.RpcError) as exc_info:
-        health_stub.Check(request, timeout=10)
-    assert exc_info.value.code() == grpc.StatusCode.NOT_FOUND
+    assert health_stub.Check(request, timeout=10).status == health_pb2.HealthCheckResponse.SERVING
+    request = health_pb2.HealthCheckRequest(service="model")
+    assert health_stub.Check(request, timeout=10).status == health_pb2.HealthCheckResponse.SERVING
 
 
 # --- база признаков (ДЗ2, доп. задание) ---

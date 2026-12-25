@@ -22,7 +22,7 @@ def test_model_dir_still_supported(monkeypatch):
 
 
 def test_feature_store_disabled_by_default(monkeypatch):
-    for name in ("DB_HOST", "DB_PORT", "DB_NAME", "DB_USER", "DB_PASSWORD"):
+    for name in ("DB_HOST", "DB_PORT", "DB_PASSWORD"):
         monkeypatch.delenv(name, raising=False)
     settings = Settings.from_env()
     assert settings.feature_store_enabled is False
@@ -30,10 +30,8 @@ def test_feature_store_disabled_by_default(monkeypatch):
 
 def test_feature_store_enabled_when_configured(monkeypatch):
     monkeypatch.setenv("DB_HOST", "feature-db")
-    monkeypatch.setenv("DB_NAME", "features")
-    monkeypatch.setenv("DB_USER", "sentiment")
     monkeypatch.setenv("DB_PASSWORD", "secret")
     settings = Settings.from_env()
     assert settings.feature_store_enabled is True
     assert settings.db_host == "feature-db"
-    assert settings.db_port == 5432
+    assert settings.db_port == 6379

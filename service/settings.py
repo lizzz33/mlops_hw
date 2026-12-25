@@ -23,7 +23,9 @@ def _env_int(name: str, default: int) -> int:
 class Settings:
     model_dir: str = "models/rubert-tiny-sentiment"
     model_name: str = "sentiment"
-    model_version: str = "1"
+    # Версия модели: различает сборки в ModelMetadata.versions — обновление/
+    # откат (ДЗ2 п.6) сравнивает именно её; у 0.2.1 было "1", у 0.2.2 — "1.1".
+    model_version: str = "1.1"
 
     grpc_host: str = "[::]"
     grpc_port: int = 8081
@@ -34,19 +36,17 @@ class Settings:
     max_text_length: int = 512
 
     server_name: str = "mlops-sentiment-grpc"
-    server_version: str = "0.2.1"
+    server_version: str = "0.2.2"
 
-    # База признаков (ДЗ2, доп. задание): id -> текст для инференса.
+    # База признаков (ДЗ2, доп. задание): Redis, id -> текст для инференса.
     # Пустой host = база не настроена, ссылки @id отклоняются.
     db_host: str = ""
-    db_port: int = 5432
-    db_name: str = ""
-    db_user: str = ""
+    db_port: int = 6379
     db_password: str = ""
 
     @property
     def feature_store_enabled(self) -> bool:
-        return bool(self.db_host and self.db_name and self.db_user and self.db_password)
+        return bool(self.db_host and self.db_password)
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -65,7 +65,5 @@ class Settings:
             server_version=_env_str("SERVER_VERSION", cls.server_version),
             db_host=_env_str("DB_HOST", cls.db_host),
             db_port=_env_int("DB_PORT", cls.db_port),
-            db_name=_env_str("DB_NAME", cls.db_name),
-            db_user=_env_str("DB_USER", cls.db_user),
             db_password=_env_str("DB_PASSWORD", cls.db_password),
         )
